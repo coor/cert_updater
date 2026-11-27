@@ -2,7 +2,7 @@
 # und lädt es über das Internet in mehrere Fritzboxen.
 # Ablage im Repo: .github/workflows/fritzbox-cert.yml
 
-name: Fritzbox Zertifikat
+name: Create wildcardcert nagel.cx and deploy to Fritzbox THU OKO DEG
 
 on:
   schedule:
