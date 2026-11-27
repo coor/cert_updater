@@ -2,7 +2,7 @@
 # und lädt es über das Internet in mehrere Fritzboxen.
 # Ablage im Repo: .github/workflows/fritzbox-cert.yml
 
-name: Create wildcardcert nagel.cx and deploy to Fritzbox THU OKO DEG
+name: Fritzbox Certs THU OKO DEG
 
 on:
   schedule:
@@ -19,7 +19,7 @@ env:
     https://deg.nagel.cx:3443
 
 jobs:
-  cert:
+  create_deploy_cert:
     runs-on: ubuntu-latest
     steps:
       - name: acme.sh installieren
