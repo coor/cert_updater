@@ -1,5 +1,5 @@
-# Holt per DNS-Prüfung (Variomedia) Let's-Encrypt-Zertifikate
-# und lädt sie über das Internet in mehrere Fritzboxen.
+# Holt per DNS-Prüfung (Variomedia) ein Wildcard-Zertifikat *.nagel.cx
+# und lädt es über das Internet in mehrere Fritzboxen.
 # Ablage im Repo: .github/workflows/fritzbox-cert.yml
 
 name: Fritzbox Zertifikat
@@ -10,24 +10,17 @@ on:
     - cron: '17 3 1,15 * *'
   workflow_dispatch:   # manuell startbar über "Run workflow"
 
+env:
+  DOMAIN: '*.nagel.cx'
+  # Eine URL pro Zeile (jeweils mit dem HTTPS-Port der Fritzbox)
+  FRITZBOX_URLS: |
+    https://thu.nagel.cx:3443
+    https://oko.nagel.cx:3443
+    https://deg.nagel.cx:3443
+
 jobs:
   cert:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false   # scheitert eine Box, laufen die anderen trotzdem
-      max-parallel: 1    # nacheinander, damit sich die DNS-Einträge nicht in die Quere kommen
-      matrix:
-        include:
-          # Pro Fritzbox: Domain (muss bei Variomedia liegen) und URL für den Upload
-          - domain: thu.nagel.cx
-            url: https://thu.nagel.cx:3443
-          - domain: oko.nagel.cx          # anpassen
-            url: https://oko.nagel.cx:3443 # anpassen (Port der Fritzbox)
-          - domain: deg.nagel.cx          # anpassen
-            url: https://deg.nagel.cx:3443 # anpassen (Port der Fritzbox)
-
-    name: ${{ matrix.domain }}
-
     steps:
       - name: acme.sh installieren
         env:
@@ -37,23 +30,33 @@ jobs:
           cd acme.sh
           ./acme.sh --install --nocron -m "$ACME_EMAIL"
 
-      - name: Zertifikat per DNS-Prüfung holen
+      - name: Wildcard-Zertifikat per DNS-Prüfung holen
         env:
           VARIOMEDIA_API_TOKEN: ${{ secrets.VARIOMEDIA_API_TOKEN }}
         run: |
           ~/.acme.sh/acme.sh --issue \
             --server letsencrypt \
             --dns dns_variomedia \
-            -d "${{ matrix.domain }}"
+            -d "$DOMAIN"
 
-      - name: Zertifikat in die Fritzbox laden
+      - name: Zertifikat in alle Fritzboxen laden
         env:
           DEPLOY_FRITZBOX_USERNAME: ${{ secrets.FRITZBOX_USER }}
           DEPLOY_FRITZBOX_PASSWORD: ${{ secrets.FRITZBOX_PASSWORD }}
-          DEPLOY_FRITZBOX_URL: ${{ matrix.url }}
         run: |
-          # --insecure: Upload klappt auch, wenn die Box noch ein
-          # selbstsigniertes oder abgelaufenes Zertifikat hat.
-          ~/.acme.sh/acme.sh --deploy --insecure \
-            -d "${{ matrix.domain }}" \
-            --deploy-hook fritzbox
+          failed=""
+          while read -r url; do
+            [ -z "$url" ] && continue
+            echo "=== $url ==="
+            # --insecure: Upload klappt auch, wenn die Box noch ein
+            # selbstsigniertes oder abgelaufenes Zertifikat hat.
+            if ! DEPLOY_FRITZBOX_URL="$url" ~/.acme.sh/acme.sh --deploy --insecure \
+                 -d "$DOMAIN" --deploy-hook fritzbox; then
+              failed="$failed $url"
+            fi
+          done <<< "$FRITZBOX_URLS"
+
+          if [ -n "$failed" ]; then
+            echo "Upload fehlgeschlagen für:$failed"
+            exit 1
+          fi
