@@ -1,5 +1,5 @@
-# Holt per DNS-Prüfung (Variomedia) ein Let's-Encrypt-Zertifikat
-# und lädt es über das Internet in die Fritzbox.
+# Holt per DNS-Prüfung (Variomedia) Let's-Encrypt-Zertifikate
+# und lädt sie über das Internet in mehrere Fritzboxen.
 # Ablage im Repo: .github/workflows/fritzbox-cert.yml
 
 name: Fritzbox Zertifikat
@@ -10,13 +10,24 @@ on:
     - cron: '17 3 1,15 * *'
   workflow_dispatch:   # manuell startbar über "Run workflow"
 
-env:
-  DOMAIN: thu.nagel.cx
-  FRITZBOX_URL: https://thu.nagel.cx:3443
-
 jobs:
   cert:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false   # scheitert eine Box, laufen die anderen trotzdem
+      max-parallel: 1    # nacheinander, damit sich die DNS-Einträge nicht in die Quere kommen
+      matrix:
+        include:
+          # Pro Fritzbox: Domain (muss bei Variomedia liegen) und URL für den Upload
+          - domain: thu.nagel.cx
+            url: https://thu.nagel.cx:3443
+          - domain: oko.nagel.cx          # anpassen
+            url: https://oko.nagel.cx:3443 # anpassen (Port der Fritzbox)
+          - domain: deg.nagel.cx          # anpassen
+            url: https://deg.nagel.cx:3443 # anpassen (Port der Fritzbox)
+
+    name: ${{ matrix.domain }}
+
     steps:
       - name: acme.sh installieren
         env:
@@ -33,16 +44,16 @@ jobs:
           ~/.acme.sh/acme.sh --issue \
             --server letsencrypt \
             --dns dns_variomedia \
-            -d "$DOMAIN"
+            -d "${{ matrix.domain }}"
 
       - name: Zertifikat in die Fritzbox laden
         env:
           DEPLOY_FRITZBOX_USERNAME: ${{ secrets.FRITZBOX_USER }}
           DEPLOY_FRITZBOX_PASSWORD: ${{ secrets.FRITZBOX_PASSWORD }}
-          DEPLOY_FRITZBOX_URL: ${{ env.FRITZBOX_URL }}
+          DEPLOY_FRITZBOX_URL: ${{ matrix.url }}
         run: |
-          # --insecure nur nötig, solange die Fritzbox noch ihr selbstsigniertes
-          # Zertifikat hat. Nach dem ersten erfolgreichen Lauf entfernen.
+          # --insecure: Upload klappt auch, wenn die Box noch ein
+          # selbstsigniertes oder abgelaufenes Zertifikat hat.
           ~/.acme.sh/acme.sh --deploy --insecure \
-            -d "$DOMAIN" \
+            -d "${{ matrix.domain }}" \
             --deploy-hook fritzbox
