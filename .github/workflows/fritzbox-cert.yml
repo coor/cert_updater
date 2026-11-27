@@ -1,0 +1,48 @@
+# Holt per DNS-Prüfung (Variomedia) ein Let's-Encrypt-Zertifikat
+# und lädt es über das Internet in die Fritzbox.
+# Ablage im Repo: .github/workflows/fritzbox-cert.yml
+
+name: Fritzbox Zertifikat
+
+on:
+  schedule:
+    # am 1. und 15. jedes Monats um 03:17 UTC
+    - cron: '17 3 1,15 * *'
+  workflow_dispatch:   # manuell startbar über "Run workflow"
+
+env:
+  DOMAIN: thu.nagel.cx
+  FRITZBOX_URL: https://thu.nagel.cx:3443
+
+jobs:
+  cert:
+    runs-on: ubuntu-latest
+    steps:
+      - name: acme.sh installieren
+        env:
+          ACME_EMAIL: ${{ secrets.ACME_EMAIL }}
+        run: |
+          git clone --depth 1 https://github.com/acmesh-official/acme.sh.git
+          cd acme.sh
+          ./acme.sh --install --nocron -m "$ACME_EMAIL"
+
+      - name: Zertifikat per DNS-Prüfung holen
+        env:
+          VARIOMEDIA_API_TOKEN: ${{ secrets.VARIOMEDIA_API_TOKEN }}
+        run: |
+          ~/.acme.sh/acme.sh --issue \
+            --server letsencrypt \
+            --dns dns_variomedia \
+            -d "$DOMAIN"
+
+      - name: Zertifikat in die Fritzbox laden
+        env:
+          DEPLOY_FRITZBOX_USERNAME: ${{ secrets.FRITZBOX_USER }}
+          DEPLOY_FRITZBOX_PASSWORD: ${{ secrets.FRITZBOX_PASSWORD }}
+          DEPLOY_FRITZBOX_URL: ${{ env.FRITZBOX_URL }}
+        run: |
+          # --insecure nur nötig, solange die Fritzbox noch ihr selbstsigniertes
+          # Zertifikat hat. Nach dem ersten erfolgreichen Lauf entfernen.
+          ~/.acme.sh/acme.sh --deploy --insecure \
+            -d "$DOMAIN" \
+            --deploy-hook fritzbox
